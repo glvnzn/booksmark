@@ -126,9 +126,22 @@ Updates are broadcast via `chrome.runtime.sendMessage()` and stored in service w
   - Requests hierarchical folder structure
   - Response must be valid JSON with `categories` and `folderStructure` arrays
 
-### Token Management
+### Batch Processing for Large Collections
 
-The extension limits processing to 150 bookmarks ([src/services/openai-api.ts:38](src/services/openai-api.ts#L38)) to stay within API token limits. This is hardcoded and logged as a warning if exceeded.
+The extension now supports **batch processing** to handle large bookmark collections that exceed token limits:
+
+- **Batch size**: 150 bookmarks per batch ([src/services/openai-api.ts:38](src/services/openai-api.ts#L38))
+- **Automatic batching**: If you have 494 bookmarks, the system processes them in 4 batches (150 + 150 + 150 + 44)
+- **Folder merging**: Folders with the same name from different batches are automatically merged
+- **Progress tracking**: Shows current batch number (e.g., "Analyzing batch 2/4...")
+- **Implementation**: See [src/background/service-worker.ts:124-203](src/background/service-worker.ts#L124-L203)
+
+**How it works**:
+1. Fetches all bookmarks
+2. Splits into batches of 150
+3. Sends each batch to GPT-4 separately
+4. Merges folder structures (combining bookmarks with same category names)
+5. Creates unified folder structure in "🤖 AI Organized"
 
 ### JSON Response Validation
 
@@ -196,11 +209,11 @@ All types defined in [src/types/index.ts](src/types/index.ts):
 
 ## Known Limitations
 
-1. **150 bookmark limit**: Hardcoded to avoid token limits ([src/services/openai-api.ts:38](src/services/openai-api.ts#L38))
-2. **No undo/rollback**: Once bookmarks are moved, changes are permanent
-3. **No cancellation**: `CANCEL_ORGANIZATION` message only resets state, doesn't stop ongoing API calls
-4. **Service worker persistence**: Progress lost if browser restarts during organization
-5. **No preview mode**: Users can't preview organization before applying
+1. **No undo/rollback**: Once bookmarks are moved, changes are permanent
+2. **No cancellation**: `CANCEL_ORGANIZATION` message only resets state, doesn't stop ongoing API calls
+3. **Service worker persistence**: Progress lost if browser restarts during organization
+4. **No preview mode**: Users can't preview organization before applying
+5. **Simple folder merging**: Batches merge folders by name only; subfolder structures may vary across batches
 
 ## Future Enhancement Considerations
 

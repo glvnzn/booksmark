@@ -146,6 +146,142 @@ export class ChromeBookmarksService {
       });
     });
   }
+
+  /**
+   * Remove a folder and all its contents recursively
+   */
+  async removeTree(bookmarkId: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      chrome.bookmarks.removeTree(bookmarkId, () => {
+        if (chrome.runtime.lastError) {
+          reject(chrome.runtime.lastError);
+        } else {
+          resolve();
+        }
+      });
+    });
+  }
+
+  /**
+   * Find folder by name in a parent folder
+   */
+  async findFolderByName(parentId: string, folderName: string): Promise<BookmarkTreeNode | null> {
+    return new Promise((resolve, reject) => {
+      chrome.bookmarks.getChildren(parentId, (children) => {
+        if (chrome.runtime.lastError) {
+          reject(chrome.runtime.lastError);
+        } else {
+          const folder = children.find(
+            (child) => !child.url && child.title === folderName
+          );
+          resolve(folder ? (folder as BookmarkTreeNode) : null);
+        }
+      });
+    });
+  }
+
+  /**
+   * Get or create a folder (check if exists first)
+   */
+  async getOrCreateFolder(parentId: string, title: string): Promise<BookmarkTreeNode> {
+    const existing = await this.findFolderByName(parentId, title);
+    if (existing) {
+      return existing;
+    }
+    return this.createFolder(parentId, title);
+  }
+
+  /**
+   * Check if a folder is empty (no bookmarks, only empty subfolders allowed)
+   */
+  async isFolderEmpty(folderId: string): Promise<boolean> {
+    return new Promise((resolve, reject) => {
+      chrome.bookmarks.getChildren(folderId, async (children) => {
+        if (chrome.runtime.lastError) {
+          reject(chrome.runtime.lastError);
+          return;
+        }
+
+        // Check if any children are bookmarks (have URLs)
+        const hasBookmarks = children.some(child => child.url);
+        if (hasBookmarks) {
+          resolve(false);
+          return;
+        }
+
+        // Check if any subfolder children are non-empty
+        for (const child of children) {
+          if (!child.url) {
+            // It's a folder, check if it's empty recursively
+            const isEmpty = await this.isFolderEmpty(child.id);
+            if (!isEmpty) {
+              resolve(false);
+              return;
+            }
+          }
+        }
+
+        resolve(true);
+      });
+    });
+  }
+
+  /**
+   * Remove all empty folders recursively in the bookmark tree
+   */
+  async removeEmptyFolders(parentId?: string): Promise<number> {
+    let removedCount = 0;
+
+    const processFolder = async (folderId: string) => {
+      const children = await new Promise<chrome.bookmarks.BookmarkTreeNode[]>((resolve, reject) => {
+        chrome.bookmarks.getChildren(folderId, (results) => {
+          if (chrome.runtime.lastError) {
+            reject(chrome.runtime.lastError);
+          } else {
+            resolve(results);
+          }
+        });
+      });
+
+      // Process subfolders first (depth-first)
+      for (const child of children) {
+        if (!child.url) {
+          // It's a folder
+          await processFolder(child.id);
+        }
+      }
+
+      // Now check if this folder is empty and remove it
+      const isEmpty = await this.isFolderEmpty(folderId);
+      if (isEmpty && folderId !== parentId) {
+        try {
+          await this.removeTree(folderId);
+          removedCount++;
+          console.log(`Removed empty folder: ${folderId}`);
+        } catch (error) {
+          console.warn(`Failed to remove empty folder ${folderId}:`, error);
+        }
+      }
+    };
+
+    if (parentId) {
+      await processFolder(parentId);
+    } else {
+      // Process entire bookmark tree
+      const tree = await this.getBookmarkTree();
+      for (const root of tree) {
+        if (root.children) {
+          for (const child of root.children) {
+            if (!child.url) {
+              await processFolder(child.id);
+            }
+          }
+        }
+      }
+    }
+
+    return removedCount;
+  }
 }
 
 export const chromeBookmarksService = new ChromeBookmarksService();

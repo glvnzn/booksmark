@@ -49,24 +49,36 @@ export class OpenAIService {
       url: b.url,
     }));
 
-    const prompt = `Analyze these ${bookmarkData.length} bookmarks and create a folder structure to organize them.
+    const prompt = `Analyze these ${bookmarkData.length} bookmarks and organize them into meaningful categories.
 
 Bookmarks:
 ${JSON.stringify(bookmarkData, null, 2)}
 
-Create a JSON response with:
-1. Categories - group similar bookmarks (Work, Learning, Entertainment, Shopping, Social Media, Development, News, etc.)
-2. Folder structure - hierarchical organization
+CRITICAL RULES - READ CAREFULLY:
+1. Do NOT create any folder named "AI Organized", "Organized", "Bookmarks" or any wrapper folder
+2. The folderStructure array MUST contain MULTIPLE top-level category folders at the ROOT LEVEL
+3. WRONG: [{"name": "Organized", "children": [{"name": "Work"}, {"name": "Learning"}]}]
+4. CORRECT: [{"name": "Work", ...}, {"name": "Learning", ...}, {"name": "Entertainment", ...}]
+5. Top-level folders should be: Work, Learning, Entertainment, Shopping, Development, Social Media, News, Tools, Gaming, Finance, Health, etc.
+6. Each category CAN have children subfolders for better organization
+7. Keep folder names concise (1-3 words max)
 
-Response format:
+STRICT JSON FORMAT - The folderStructure array must have MULTIPLE folders at root level:
 {
   "categories": [
-    {"name": "CategoryName", "description": "Brief description", "bookmarks": ["id1", "id2"]}
+    {"name": "Work", "description": "Work-related resources", "bookmarks": ["id1", "id2"]},
+    {"name": "Learning", "description": "Educational content", "bookmarks": ["id3"]},
+    {"name": "Entertainment", "description": "Entertainment sites", "bookmarks": ["id4"]}
   ],
   "folderStructure": [
-    {"name": "FolderName", "bookmarkIds": ["id1"], "children": [{"name": "SubFolder", "bookmarkIds": ["id2"]}]}
+    {"name": "Work", "bookmarkIds": ["id1", "id2"], "children": []},
+    {"name": "Learning", "bookmarkIds": ["id3"], "children": [{"name": "Programming", "bookmarkIds": ["id3"], "children": []}]},
+    {"name": "Entertainment", "bookmarkIds": ["id4"], "children": []},
+    {"name": "Shopping", "bookmarkIds": ["id5"], "children": []}
   ]
-}`;
+}
+
+IMPORTANT: The folderStructure array should have AT LEAST 3-5 different top-level folders. Do NOT wrap them in a single parent folder.`;
 
     try {
       const response = await this.client.chat.completions.create({
